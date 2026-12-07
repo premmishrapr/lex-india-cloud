@@ -1,0 +1,95 @@
+name: Lex India Cloud Long-Form Automation
+
+on:
+  schedule:
+    # Every Wednesday (3) and Sunday (0) at 6:45 PM IST (13:15 UTC) — runs even when PC is OFF
+    - cron: '15 13 * * 0,3'
+  workflow_dispatch:
+    inputs:
+      sr_no:
+        description: 'Topic Sr. No. (leave blank for automatic next Pending topic)'
+        required: false
+        default: ''
+      privacy_status:
+        description: 'YouTube privacy status'
+        required: true
+        type: choice
+        default: 'public'
+        options:
+          - public
+          - unlisted
+          - private
+      dry_run:
+        description: 'Dry run (true = render & save MP4 artifact only, no YouTube upload)'
+        required: true
+        type: choice
+        default: 'false'
+        options:
+          - 'false'
+          - 'true'
+
+concurrency:
+  group: lex-india-longform-run
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg, Fonts & Google Chrome
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg wget fonts-noto-core
+          wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/chrome.deb
+          rm -f /tmp/chrome.deb
+
+      - name: Cache Kokoro TTS models
+        uses: actions/cache@v4
+        with:
+          path: ~/.faceless-shorts/kokoro
+          key: kokoro-v1-models
+
+      - name: Install Python dependencies & warm Kokoro cache
+        run: |
+          python -m pip install --upgrade pip -q
+          pip install -q -r longform/cloud/requirements.txt
+          python longform/cloud/tools/voice.py --download
+
+      - name: Generate, Render & Publish Lex India Long-Form Video
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          SR_NO: ${{ inputs.sr_no || '' }}
+          PRIVACY_STATUS: ${{ inputs.privacy_status || 'public' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: python longform/cloud/orchestrate.py
+
+      - name: Upload rendered video & thumbnail artifact (if present)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-india-video-${{ github.run_number }}
+          path: |
+            longform/cloud/renders/output.mp4
+            longform/cloud/renders/thumbnail.png
+            longform/cloud/plan.json
+          retention-days: 5
+          if-no-files-found: ignore

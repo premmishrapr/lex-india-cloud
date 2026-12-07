@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Lex India Cloud Long-Form Engine (1920x1080)</title>
+  <style>
+    @font-face { font-family: 'Inter'; font-weight: 900; src: url('fonts/Inter-Black.otf'); }
+    @font-face { font-family: 'Inter'; font-weight: 800; src: url('fonts/Inter-ExtraBold.otf'); }
+    @font-face { font-family: 'Caladea'; font-weight: 700; src: url('fonts/Caladea-Bold.ttf'); }
+    html, body { margin: 0; background: #0B111E; height: 100%; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    #cv { display: block; max-width: 100vw; max-height: 100vh; aspect-ratio: 16/9; }
+    body.capture #cv { width: 1920px; height: 1080px; max-width: none; max-height: none; }
+    #play { position: fixed; bottom: 28px; right: 28px; font: 900 22px Inter, sans-serif; padding: 14px 28px; border: 0; border-radius: 999px; background: #FFD43B; color: #0F1D32; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <canvas id="cv" width="1920" height="1080"></canvas>
+  <button id="play" hidden>PLAY</button>
+  <script>if (location.search.includes('capture')) document.body.className = 'capture';</script>
+  <script type="importmap">{}</script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
