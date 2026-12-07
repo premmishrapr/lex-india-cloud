@@ -18,7 +18,7 @@ SR_NO_OVERRIDE = os.environ.get('SR_NO', '').strip()
 PRIVACY_STATUS = os.environ.get('PRIVACY_STATUS', 'public').strip() or 'public'
 DRY_RUN = os.environ.get('DRY_RUN', 'false').lower() == 'true'
 TRIGGER_EVENT = os.environ.get('GITHUB_EVENT_NAME', 'manual')
-GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
+GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.0-flash']
 
 
 def get_google_creds():
