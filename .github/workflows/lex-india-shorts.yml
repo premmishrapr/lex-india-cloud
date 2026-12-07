@@ -1,0 +1,114 @@
+name: Lex India Cloud Shorts Automation
+
+on:
+  schedule:
+    # Mon, Tue, Thu, Fri, Sat at 6:45 PM IST (13:15 UTC) — Wed & Sun reserved for long-form
+    - cron: '15 13 * * 1,2,4,5,6'
+  workflow_dispatch:
+    inputs:
+      sr_no:
+        description: 'Topic Sr. No. (leave blank for automatic next Pending topic)'
+        required: false
+        default: ''
+      privacy_status:
+        description: 'YouTube privacy status'
+        required: true
+        type: choice
+        default: 'public'
+        options:
+          - public
+          - unlisted
+          - private
+      dry_run:
+        description: 'Dry run (true = render & save MP4 artifact only, no YouTube upload)'
+        required: true
+        type: choice
+        default: 'false'
+        options:
+          - 'false'
+          - 'true'
+
+concurrency:
+  group: lex-india-shorts-run
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish-short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg, Fonts & Google Chrome
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg wget fonts-noto-core
+          wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/chrome.deb
+          rm -f /tmp/chrome.deb
+
+      - name: Cache Kokoro TTS models
+        uses: actions/cache@v4
+        with:
+          path: ~/.faceless-shorts/kokoro
+          key: kokoro-v1-models
+
+      - name: Install Python dependencies & warm Kokoro cache
+        run: |
+          python -m pip install --upgrade pip -q
+          pip install -q -r shorts/cloud/requirements.txt
+          python shorts/cloud/tools/voice.py --download
+
+      - name: Generate, Render & Publish Lex India Short
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          SR_NO: ${{ inputs.sr_no || '' }}
+          PRIVACY_STATUS: ${{ inputs.privacy_status || 'public' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          FPS: '24'
+          SOFTWARE_GL: '1'
+          QS: '&res=0.6&aa=0&shadow=1024'
+          WORKERS: '4'
+        run: python shorts/cloud/orchestrate.py
+
+      - name: Commit updated shorts/published.json
+        if: inputs.dry_run != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shorts/published.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: record published courtroom short"
+            git pull --rebase --autostash origin main || true
+            git push || echo "Warning: git push skipped (branch protection or token scope)"
+          fi
+
+      - name: Upload rendered Short & thumbnail artifact (if present)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lex-india-short-${{ github.run_number }}
+          path: |
+            shorts/cloud/renders/output.mp4
+            shorts/cloud/renders/t*.jpg
+            shorts/cloud/plan.json
+          retention-days: 5
+          if-no-files-found: ignore

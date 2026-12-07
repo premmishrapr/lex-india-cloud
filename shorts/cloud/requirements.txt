@@ -1,0 +1,8 @@
+numpy
+scipy
+edge-tts>=7.0.0
+kokoro-onnx
+google-api-python-client
+google-auth-oauthlib
+google-auth-httplib2
+requests

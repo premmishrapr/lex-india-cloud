@@ -1,4 +1,4 @@
-# Ignore heavy local assets, credentials, virtualenvs, Shorts, and generated temp files
+# Ignore heavy local assets, credentials, virtualenvs, and generated temp files
 *.exe
 *.zip
 *.mp4
@@ -8,7 +8,17 @@
 *.jpg
 *.jpeg
 !longform/cloud/fonts/*
-shorts/
+!shorts/cloud/fonts/*
+shorts/grape-brick/
+shorts/puttaswamy-privacy/
+shorts/puttaswamy-privacy-hinglish/
+shorts/shayara-bano-courtroom/
+shorts/vishaka-posh-hinglish/
+shorts/*/data/
+shorts/*/renders/
+shorts/*/review/
+shorts/cloud/plan.json
+shorts/cloud/script.json
 faceless-shorts/
 .agents/
 longform/fundamental-rights-part-3/
