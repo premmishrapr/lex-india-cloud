@@ -168,8 +168,16 @@ def load_rows_from_sheet_or_csv(sheets, ledger):
         meta = sheets.spreadsheets().get(spreadsheetId=SHEET_ID).execute()
         titles = [s['properties']['title'] for s in meta.get('sheets', [])]
         tab = _find_shorts_tab(titles)
+        if tab and ('long' in tab.lower() or tab.lower() == 'dashboard'):
+            raise RuntimeError(f"Refusing to touch non-Shorts tab '{tab}' in spreadsheet {SHEET_ID}")
         if not tab:
+            if DRY_RUN:
+                print(f"DRY_RUN: Shorts tab not yet in {SHEET_ID} (tabs={titles}); reading local shorts/tracker.csv without mutating sheet.", flush=True)
+                recs, _ = _read_local_csv_rows(ledger)
+                return [_normalize_topic_fields(rec) for rec in recs]
             tab = SHORTS_TAB_NAME
+            if 'long' in tab.lower() or tab.lower() == 'dashboard':
+                raise RuntimeError(f"Refusing invalid SHORTS_SHEET_TAB '{tab}'")
             print(f"Creating '{tab}' tab in spreadsheet {SHEET_ID} from shorts/tracker.csv...", flush=True)
             sheets.spreadsheets().batchUpdate(
                 spreadsheetId=SHEET_ID,
