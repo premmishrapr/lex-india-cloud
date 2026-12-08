@@ -444,7 +444,7 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
     }
     last_err = None
     for model in GEMINI_MODELS:
-        url = f'[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent?key={GEMINI_KEY}'
+        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_KEY}'
         for attempt in (1, 2):
             try:
                 print(f'Generating courtroom plan with Gemini model: {model} (try {attempt}/2)', flush=True)
@@ -618,8 +618,7 @@ def upload_youtube_fresh(video_path, thumb_path, plan, topic):
         time.sleep(5)
 
     vid = resp['id']
-    print(f'Uploaded Short videoId={vid} [https://www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}', flush=True)
-
+    print(f'Uploaded Short videoId={vid} https://www.youtube.com/watch?v={vid}', flush=True)
     if thumb_path and thumb_path.exists():
         for t_try in (1, 2, 3):
             try:
@@ -731,7 +730,7 @@ def main():
         return
 
     vid = upload_youtube_fresh(video_path, thumb_path, plan, topic)
-    url = f'[https://www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}'
+    url = f'https://www.youtube.com/watch?v={vid}'
 
     ledger.setdefault('published', []).append({
         'srNo': str(topic['Sr. No.']),
