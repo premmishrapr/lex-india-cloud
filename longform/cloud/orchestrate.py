@@ -60,10 +60,9 @@ SLANG_FIXES = [
 
 def clean_http_url(raw_url):
     s = str(raw_url or '').strip()
-    m = re.search(r'\((https?://[^)\s]+)\)', s)
-    if m:
-        s = m.group(1)
-    s = re.sub(r'^\[+', '', s) s = re.sub(r'[\[\]]', '', s)
+    if '](' in s and s.endswith(')'):
+        s = s.split('](', 1)[1][:-1].strip()
+    s = s.lstrip('<').rstrip('>')
     return s.strip()
 
 
