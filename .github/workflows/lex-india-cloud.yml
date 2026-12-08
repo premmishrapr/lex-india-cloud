@@ -35,7 +35,7 @@ concurrency:
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository
@@ -50,14 +50,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: longform/cloud/requirements.txt
 
       - name: Install FFmpeg, Fonts & Google Chrome
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg wget fonts-noto-core
-          wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/chrome.deb
-          rm -f /tmp/chrome.deb
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/chrome.deb
+            rm -f /tmp/chrome.deb
+          fi
 
       - name: Cache Kokoro TTS models
         uses: actions/cache@v4
@@ -80,6 +84,7 @@ jobs:
           SR_NO: ${{ inputs.sr_no || '' }}
           PRIVACY_STATUS: ${{ inputs.privacy_status || 'public' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          WORKERS: '2'
         run: python longform/cloud/orchestrate.py
 
       - name: Upload rendered video & thumbnail artifact (if present)
@@ -91,5 +96,5 @@ jobs:
             longform/cloud/renders/output.mp4
             longform/cloud/renders/thumbnail.png
             longform/cloud/plan.json
-          retention-days: 5
+          retention-days: 3
           if-no-files-found: ignore
