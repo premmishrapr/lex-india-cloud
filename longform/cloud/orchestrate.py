@@ -104,13 +104,13 @@ def get_google_creds():
     creds = Credentials(
         token=None,
         refresh_token=rtok,
-        token_uri='https://oauth2.googleapis.com/token',
+        token_uri='[https://oauth2.googleapis.com/token](https://oauth2.googleapis.com/token)',
         client_id=cid,
         client_secret=csec,
         scopes=[
-            'https://www.googleapis.com/auth/spreadsheets',
-            'https://www.googleapis.com/auth/youtube.upload',
-            'https://www.googleapis.com/auth/youtube.readonly',
+            '[https://www.googleapis.com/auth/spreadsheets](https://www.googleapis.com/auth/spreadsheets)',
+            '[https://www.googleapis.com/auth/youtube.upload](https://www.googleapis.com/auth/youtube.upload)',
+            '[https://www.googleapis.com/auth/youtube.readonly](https://www.googleapis.com/auth/youtube.readonly)',
         ],
     )
     retry_op(lambda: creds.refresh(Request()), label='Google OAuth token refresh', attempts=4, base_delay=3.0)
@@ -345,7 +345,7 @@ Make 24-30 scenes covering startLine 0 through the final lines with fast visual 
     }
     last_err = None
     for model in GEMINI_MODELS:
-        url = f'[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent?key={GEMINI_KEY}'
+        url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + GEMINI_KEY
         for attempt in (1, 2):
             try:
                 print(f'Generating long-form plan with Gemini model: {model} (try {attempt}/2)', flush=True)
@@ -535,7 +535,7 @@ def upload_youtube_fresh(video_path, thumb_path, plan, topic):
         time.sleep(5)
 
     vid = resp['id']
-    print(f'Uploaded YouTube video: [https://www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}', flush=True)
+    print(f'Uploaded YouTube video: https://www.youtube.com/watch?v={vid}', flush=True)
     if thumb_path.exists():
         for t_try in (1, 2, 3):
             try:
@@ -619,7 +619,7 @@ def main():
         return
 
     vid = upload_youtube_fresh(video_path, ROOT / 'renders' / 'thumbnail.png', plan, topic)
-    url = f'[https://www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}'
+    url = f'https://www.youtube.com/watch?v={vid}'
 
     if PRIVACY_STATUS.lower() == 'private':
         print(f'Private test upload complete ({url}) — keeping Google Sheet Pending.', flush=True)
