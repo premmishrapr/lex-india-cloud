@@ -60,13 +60,17 @@ async function openPage(port) {
     chromeArgs.push('--use-gl=angle', '--use-angle=swiftshader');
   }
   if (process.platform === 'linux' || process.getuid?.() === 0) {
-    chromeArgs.push('--no-sandbox');
+    chromeArgs.push('--no-sandbox', '--disable-setuid-sandbox');
   }
   chromeArgs.push('about:blank');
 
   const chrome = spawn(CHROME, chromeArgs, { stdio: 'ignore' });
+  let chromeExited = false;
+  chrome.on('exit', () => { chromeExited = true; });
+
   let dbg;
   for (let i = 0; i < 250 && !dbg; i++) {
+    if (chromeExited) throw new Error('Chrome exited before DevToolsActivePort was ready');
     try { dbg = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim(); }
     catch { await sleep(80); }
   }
@@ -79,7 +83,15 @@ async function openPage(port) {
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
 
   let id = 0;
+  let closed = false;
   const pend = new Map(), logs = [];
+  const rejectAll = (err) => {
+    if (closed) return;
+    closed = true;
+    for (const p of pend.values()) p.rej(err);
+    pend.clear();
+  };
+
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.id && pend.has(m.id)) {
@@ -91,13 +103,32 @@ async function openPage(port) {
       logs.push('ERROR ' + m.params.args.map((a) => a.value ?? a.description).join(' '));
     }
   };
-  const send = (method, params = {}) => new Promise((res, rej) => {
-    const i = ++id; pend.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params }));
+  ws.onclose = () => rejectAll(new Error('Chrome WebSocket closed unexpectedly'));
+  ws.onerror = () => rejectAll(new Error('Chrome WebSocket error'));
+  chrome.on('exit', (code, sig) => rejectAll(new Error(`Chrome exited unexpectedly (code=${code}, sig=${sig})`)));
+
+  const send = (method, params = {}, timeoutMs = 45000) => new Promise((res, rej) => {
+    if (closed) return rej(new Error('Chrome connection already closed'));
+    const i = ++id;
+    const timer = setTimeout(() => {
+      if (pend.delete(i)) rej(new Error(`CDP ${method} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    pend.set(i, {
+      res: (v) => { clearTimeout(timer); res(v); },
+      rej: (e) => { clearTimeout(timer); rej(e); },
+    });
+    try {
+      ws.send(JSON.stringify({ id: i, method, params }));
+    } catch (err) {
+      clearTimeout(timer);
+      pend.delete(i);
+      rej(err);
+    }
   });
-  const ev = async (expr) => {
-    const x = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+  const ev = async (expr, timeoutMs = 45000) => {
+    const x = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, timeoutMs);
     if (x.exceptionDetails) throw new Error(x.exceptionDetails.exception?.description || x.exceptionDetails.text);
-    return x.result.value;
+    return x.result?.value;
   };
   await send('Runtime.enable');
   for (let i = 0; ; i++) {
@@ -109,6 +140,9 @@ async function openPage(port) {
     await sleep(80);
   }
   const close = () => {
+    closed = true;
+    for (const p of pend.values()) p.rej(new Error('Chrome closed'));
+    pend.clear();
     try { ws.close(); } catch {}
     try { chrome.kill('SIGKILL'); } catch {}
     setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} }, 300);
@@ -182,7 +216,9 @@ if (mode === 'preview') {
       }
     } else if (mode === 'video') {
       const out = path.resolve(ROOT, rest[0] || 'renders/output.mp4');
-      const workers = Math.max(1, Math.min(4, +(rest[1] || process.env.WORKERS || os.cpus().length || 2)));
+      const reqWorkers = +(rest[1] || process.env.WORKERS || os.cpus().length || 2);
+      const maxWorkers = (process.env.CI || process.platform === 'linux') ? 2 : 4;
+      const workers = Math.max(1, Math.min(maxWorkers, reqWorkers));
       fs.mkdirSync(path.dirname(out), { recursive: true });
 
       const probe = await openPage(port);
@@ -203,22 +239,63 @@ if (mode === 'preview') {
         const segFile = path.join(tmpDir, `seg_${wIdx}.mp4`);
         segPaths[wIdx] = segFile;
 
-        const P = await openPage(port);
+        let P = await openPage(port);
         const ff = spawn('ffmpeg', [
           '-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
           '-c:v', 'libx264', '-preset', flags.has('--draft') ? 'ultrafast' : 'veryfast',
-          '-crf', flags.has('--draft') ? '24' : '19', '-pix_fmt', 'yuv420p', segFile,
+          '-crf', flags.has('--draft') ? '24' : '19', '-threads', '2', '-pix_fmt', 'yuv420p', segFile,
         ], { stdio: ['pipe', 'inherit', 'inherit'] });
+
+        let ffErr = null;
+        const ffDone = new Promise((r, rej) => {
+          ff.on('error', (e) => { ffErr = e; rej(e); });
+          ff.on('close', (code) => {
+            if (code === 0) r();
+            else { ffErr = new Error(`ffmpeg seg ${wIdx} exited ${code}`); rej(ffErr); }
+          });
+        });
+        ffDone.catch(() => {});
+        ff.stdin.on('error', (e) => { ffErr = ffErr || e; });
+
+        let restarts = 0;
+        const wCount = fEnd - fStart;
+        const wT0 = Date.now();
 
         try {
           for (let f = fStart; f < fEnd; f++) {
-            const buf = b64ToBuf(await P.ev(FRAME(f / FPS, flags.has('--draft') ? 0.84 : 0.90)));
-            if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once('drain', r));
+            let dataUrl;
+            try {
+              dataUrl = await P.ev(FRAME(f / FPS, flags.has('--draft') ? 0.84 : 0.90));
+            } catch (err) {
+              if (restarts >= 2) throw new Error(`Worker ${wIdx} failed at frame ${f}: ${err.message}`);
+              restarts++;
+              console.log(`[Worker ${wIdx}] Frame ${f} error (${err.message}); restarting Chrome (${restarts}/2)...`);
+              P.close();
+              P = await openPage(port);
+              dataUrl = await P.ev(FRAME(f / FPS, flags.has('--draft') ? 0.84 : 0.90));
+            }
+            const buf = b64ToBuf(dataUrl);
+            if (ffErr) throw ffErr;
+            if (!ff.stdin.write(buf)) {
+              await Promise.race([
+                new Promise((r) => ff.stdin.once('drain', r)),
+                ffDone,
+              ]);
+            }
+            const done = f - fStart + 1;
+            if (done === 1 || done % 50 === 0 || done === wCount) {
+              const sec = (Date.now() - wT0) / 1000;
+              const rate = sec > 0 ? (done / sec).toFixed(2) : '0';
+              console.log(`[Worker ${wIdx}] ${done}/${wCount} frames (${Math.round((done / wCount) * 100)}%) | ${sec.toFixed(1)}s | ${rate} fps`);
+            }
           }
           ff.stdin.end();
-          await new Promise((r, rej) => ff.on('close', (code) => (code === 0 ? r() : rej(new Error(`ffmpeg seg ${wIdx} exited ${code}`)))));
+          await ffDone;
         } finally {
           P.close();
+          if (ff.exitCode === null && !ff.killed) {
+            try { ff.kill('SIGKILL'); } catch {}
+          }
         }
         console.log(`Worker ${wIdx} finished frames ${fStart}..${fEnd - 1}`);
       }));
