@@ -30,7 +30,7 @@ SHEET_ID = (
     or 'YOUR_GOOGLE_SHEET_ID'
 ).strip()
 SHORTS_TAB_NAME = os.environ.get('SHORTS_SHEET_TAB', 'Shorts Topics').strip() or 'Shorts Topics'
-CHANNEL_UPLOADS_PL = os.environ.get('LEX_UPLOADS_PLAYLIST', 'UUHBFWPp4Z-qJxcBX4XQj8Aw')
+CHANNEL_UPLOADS_PL = os.environ.get('LEX_UPLOADS_PLAYLIST', 'UUHBFWPp4Z-qJxcBX4XQj8Aw').strip()
 GEMINI_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
 SR_NO_OVERRIDE = os.environ.get('SR_NO', '').strip()
 PRIVACY_STATUS = os.environ.get('PRIVACY_STATUS', 'public').strip() or 'public'
@@ -145,7 +145,8 @@ def load_published_ledger():
     if not p.exists():
         return {'sheetId': SHEET_ID, 'published': []}
     try:
-        return json.loads(p.read_text(encoding='utf-8'))
+        data = json.loads(p.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {'sheetId': SHEET_ID, 'published': []}
     except Exception as exc:
         print(f'Warning: shorts/published.json unreadable ({exc}); starting fresh ledger.', flush=True)
         return {'sheetId': SHEET_ID, 'published': []}
@@ -217,7 +218,11 @@ def _read_local_csv_rows(ledger):
     csv_path = REPO / 'shorts' / 'tracker.csv'
     with csv_path.open('r', encoding='utf-8-sig', newline='') as f:
         reader = list(csv.DictReader(f))
-    published_sr = {str(item.get('srNo', '')).strip() for item in ledger.get('published', [])}
+    live_entries = [
+        item for item in ledger.get('published', [])
+        if str(item.get('privacyStatus', 'public')).strip().lower() != 'private'
+    ]
+    published_sr = {str(item.get('srNo', '')).strip() for item in live_entries}
     rows_raw = []
     headers = list(reader[0].keys()) if reader else []
     if headers:
@@ -769,7 +774,7 @@ def main():
         return
 
     vid = upload_youtube_fresh(video_path, thumb_path, plan, topic)
-    url = f'ht' + f'tps://[www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}'
+    url = 'ht' + f'tps://[www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}'
 
     if PRIVACY_STATUS.lower() == 'private':
         print(f'Private test upload complete ({url}) — keeping Google Sheet Pending & published.json clean.', flush=True)
