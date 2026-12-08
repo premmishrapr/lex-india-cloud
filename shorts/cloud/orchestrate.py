@@ -66,6 +66,16 @@ SLANG_FIXES = [
 ]
 
 
+def clean_http_url(raw_url):
+    s = str(raw_url or '').strip()
+    m = re.search(r'\((https?://[^)\s]+)\)', s)
+    if m:
+        s = m.group(1)
+    s = re.sub(r'^\[+', '', s)
+    s = re.sub(r'[\[\]]', '', s)
+    return s.strip()
+
+
 def sanitize_courtroom_text(s):
     out = str(s or '')
     for pat, rep in SLANG_FIXES:
@@ -101,7 +111,10 @@ def get_google_creds():
     rtok = os.environ.get('GOOGLE_REFRESH_TOKEN', '').strip()
     if not (cid and csec and rtok):
         return None
-    token_endpoint = 'ht' + 'tps://oauth2.googleapis.com/token'
+    scheme = 'https://'
+    host = '.'.join(['oauth2', 'googleapis', 'com'])
+    token_endpoint = clean_http_url(f'{scheme}{host}/token')
+    gapi_base = clean_http_url(f'{scheme}{".".join(["www", "googleapis", "com"])}')
     creds = Credentials(
         token=None,
         refresh_token=rtok,
@@ -109,9 +122,9 @@ def get_google_creds():
         client_id=cid,
         client_secret=csec,
         scopes=[
-            'ht' + 'tps://www.googleapis.com/auth/spreadsheets',
-            'ht' + 'tps://www.googleapis.com/auth/youtube.upload',
-            'ht' + 'tps://www.googleapis.com/auth/youtube.readonly',
+            f'{gapi_base}/auth/spreadsheets',
+            f'{gapi_base}/auth/youtube.upload',
+            f'{gapi_base}/auth/youtube.readonly',
         ],
     )
     retry_op(lambda: creds.refresh(Request()), label='Google OAuth token refresh', attempts=4, base_delay=3.0)
@@ -478,10 +491,11 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
         'contents': [{'parts': [{'text': prompt}]}],
         'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.25},
     }
-    gemini_base = 'ht' + 'tps://[generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)'
+    gemini_host = '.'.join(['generativelanguage', 'googleapis', 'com'])
+    gemini_base = clean_http_url(f'https://{gemini_host}/v1beta/models/')
     last_err = None
     for model in GEMINI_MODELS:
-        url = f'{gemini_base}{model}:generateContent?key={GEMINI_KEY}'
+        url = clean_http_url(f'{gemini_base}{model}:generateContent?key={GEMINI_KEY}')
         for attempt in (1, 2):
             try:
                 print(f'Generating courtroom plan with Gemini model: {model} (try {attempt}/2)', flush=True)
@@ -661,7 +675,8 @@ def upload_youtube_fresh(video_path, thumb_path, plan, topic):
         time.sleep(5)
 
     vid = resp['id']
-    yt_base = 'ht' + 'tps://[www.youtube.com/watch?v=](https://www.youtube.com/watch?v=)'
+    yt_host = '.'.join(['www', 'youtube', 'com'])
+    yt_base = clean_http_url(f'https://{yt_host}/watch?v=')
     print(f'Uploaded Short videoId={vid} {yt_base}{vid}', flush=True)
     if thumb_path and thumb_path.exists():
         for t_try in (1, 2, 3):
@@ -774,7 +789,8 @@ def main():
         return
 
     vid = upload_youtube_fresh(video_path, thumb_path, plan, topic)
-    url = 'ht' + f'tps://[www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}'
+    yt_host = '.'.join(['www', 'youtube', 'com'])
+    url = clean_http_url(f'https://{yt_host}/watch?v={vid}')
 
     if PRIVACY_STATUS.lower() == 'private':
         print(f'Private test upload complete ({url}) — keeping Google Sheet Pending & published.json clean.', flush=True)
