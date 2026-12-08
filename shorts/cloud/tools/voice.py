@@ -4,7 +4,7 @@
   python tools/voice.py --list             supported voices
   python tools/voice.py --download         pre-download Kokoro fallback model files (~340 MB, once)
 """
-import argparse, asyncio, json, os, re, subprocess, sys, tempfile, urllib.request
+import argparse, asyncio, json, os, re, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 import numpy as np
 from scipy.io import wavfile
@@ -105,6 +105,9 @@ _ABBREV_MAP = [
     (r'\bnjac\b', 'एन जे ए सी'),
     (r'\bit\s+act\b', 'आई टी ऐक्ट'),
     (r'\bicc\b', 'आई सी सी'),
+    (r'\bpucl\b', 'पी यू सी एल'),
+    (r'\bscc\b', 'एस सी सी'),
+    (r'\blgbtq\+?', 'एल जी बी टी क्यू'),
 ]
 
 _WORD_MAP = {
@@ -246,6 +249,10 @@ _EDGE_REPLACEMENTS = [
     (r'\bngo\b', 'N G O'),
     (r'\bnjac\b', 'N J A C'),
     (r'\bicc\b', 'I C C'),
+    (r'\bpucl\b', 'P U C L'),
+    (r'\bscc\b', 'S C C'),
+    (r'\blgbtq\+', 'L G B T Q plus'),
+    (r'\blgbtq\b', 'L G B T Q'),
 ]
 
 
@@ -303,10 +310,32 @@ def ensure_models():
         p = KDIR / name
         if p.exists() and p.stat().st_size > 1_000_000:
             continue
-        print(f'downloading {name} (once)...', flush=True)
-        tmp = p.with_suffix('.part')
-        urllib.request.urlretrieve(url, tmp)
-        tmp.rename(p)
+        last_err = None
+        for attempt in range(1, 4):
+            tmp = p.with_suffix('.part')
+            try:
+                print(f'downloading {name} (attempt {attempt}/3)...', flush=True)
+                req = urllib.request.Request(url, headers={'User-Agent': 'LexIndiaCloud/1.0'})
+                with urllib.request.urlopen(req, timeout=90) as resp, open(tmp, 'wb') as out_f:
+                    while True:
+                        chunk = resp.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        out_f.write(chunk)
+                tmp.rename(p)
+                last_err = None
+                break
+            except Exception as exc:
+                last_err = exc
+                if tmp.exists():
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
+                if attempt < 3:
+                    time.sleep(3 * attempt)
+        if last_err is not None:
+            raise last_err
 
 
 def trim(x, thr=0.008):
@@ -435,11 +464,11 @@ def _decode_mp3_to_24k(mp3_bytes):
 
 
 def edge_say(text, edge_voice, rate):
-    """Synthesize a sentence via Edge Neural TTS with retries, returning (audio, word_bounds)."""
+    """Synthesize a sentence via Edge Neural TTS with timeout & retries, returning (audio, word_bounds)."""
     last_err = None
-    for attempt in range(3):
+    for attempt in range(4):
         try:
-            mp3_bytes, wb = asyncio.run(_edge_synth_one(text, edge_voice, rate))
+            mp3_bytes, wb = asyncio.run(asyncio.wait_for(_edge_synth_one(text, edge_voice, rate), timeout=45))
             raw_audio = _decode_mp3_to_24k(mp3_bytes)
             audio, lead_cut = trim(raw_audio)
             shifted_wb = [(max(0.0, s - lead_cut), max(0.0, e - lead_cut), w) for s, e, w in wb]
@@ -447,9 +476,8 @@ def edge_say(text, edge_voice, rate):
             return audio, shifted_wb
         except Exception as exc:
             last_err = exc
-            if attempt < 2:
-                import time
-                time.sleep(1.0 * (attempt + 1))
+            if attempt < 3:
+                time.sleep(1.5 * (attempt + 1))
     raise last_err
 
 
