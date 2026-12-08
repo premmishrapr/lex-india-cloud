@@ -58,6 +58,15 @@ SLANG_FIXES = [
 ]
 
 
+def clean_http_url(raw_url):
+    s = str(raw_url or '').strip()
+    m = re.search(r'\((https?://[^)\s]+)\)', s)
+    if m:
+        s = m.group(1)
+    s = re.sub(r'^\[+', '', s) s = re.sub(r'[\[\]]', '', s)
+    return s.strip()
+
+
 def sanitize_legal_text(s):
     out = str(s or '')
     for pat, rep in SLANG_FIXES:
@@ -101,16 +110,20 @@ def get_google_creds():
     cid = os.environ['GOOGLE_CLIENT_ID'].strip()
     csec = os.environ['GOOGLE_CLIENT_SECRET'].strip()
     rtok = os.environ['GOOGLE_REFRESH_TOKEN'].strip()
+    oauth_host = '.'.join(['oauth2', 'googleapis', 'com'])
+    gapi_host = '.'.join(['www', 'googleapis', 'com'])
+    token_uri = clean_http_url(f'https://{oauth_host}/token')
+    gapi_base = clean_http_url(f'https://{gapi_host}')
     creds = Credentials(
         token=None,
         refresh_token=rtok,
-        token_uri='[https://oauth2.googleapis.com/token](https://oauth2.googleapis.com/token)',
+        token_uri=token_uri,
         client_id=cid,
         client_secret=csec,
         scopes=[
-            '[https://www.googleapis.com/auth/spreadsheets](https://www.googleapis.com/auth/spreadsheets)',
-            '[https://www.googleapis.com/auth/youtube.upload](https://www.googleapis.com/auth/youtube.upload)',
-            '[https://www.googleapis.com/auth/youtube.readonly](https://www.googleapis.com/auth/youtube.readonly)',
+            f'{gapi_base}/auth/spreadsheets',
+            f'{gapi_base}/auth/youtube.upload',
+            f'{gapi_base}/auth/youtube.readonly',
         ],
     )
     retry_op(lambda: creds.refresh(Request()), label='Google OAuth token refresh', attempts=4, base_delay=3.0)
@@ -252,7 +265,7 @@ Create an addictive, un-skippable 16:9 Hinglish explainer video plan in STRICT J
 - Related Short to Link: {topic.get('Related Short to Link')}
 
 MASTER STORYTELLER & RETENTION BLUEPRINT (MANDATORY):
-1. **COLD-OPEN IN MEDIA RES (Lines 0-5):** NEVER start with "Welcome", "Aaj hum dekhenge", "Chaliye samajhte hain", or "Socho ek din...". Drop the viewer straight into a high-stakes Indian crisis, shock paradox, or ticking clock within 3 seconds! Example: "Raat ke 2 baje... police bina warrant aapka darwaza tod deti hai." -> "99% Indians wahi ghabra kar phone de dete hain — par ek 4-line ka kanoon usi pal police ka haath rok sakta hai!"
+1. **COLD-OPEN IN MEDIA RES (Lines 0-5):** NEVER start with "Welcome", "Aaj hum dekhenge", "Chaliye samajhte hain", or "Socho ek din...". Drop the viewer straight into a high-stakes Indian crisis, shock paradox, or ticking clock within 3 seconds! Example: "Raat ke 2 baje... police bina warrant aapka darwaza khatkhatati hai." -> "99% Indians wahi ghabra kar phone de dete hain — par ek 4-line ka kanoon usi pal police ka haath rok sakta hai!"
 2. **CONFLICT -> WEAPON -> TWIST -> OPEN LOOP IN EVERY CHAPTER:**
   - Do NOT read Articles like an NCERT textbook list! Anchor EVERY concept to a dramatic real Indian Supreme Court clash, an everyday trap ("Agar aapka private boss aapko chup karaaye, toh kya Article 19 bachayega? GALAT!"), and an exam trap ("UPSC/CLAT mein 80% log yahi galti karte hain...").
   - NEVER announce "Chapter Two shuru karte hain." Close every chapter with a **cliffhanger open loop** that pulls the viewer straight into the next chapter ("Par agar Police ke saath khud Parliament hi aapka haq chheen le toh? Yahi sawaal Bharat ke sabse bade Constitutional clash ki shuruat bana...").
@@ -343,9 +356,11 @@ Make 24-30 scenes covering startLine 0 through the final lines with fast visual 
         'contents': [{'parts': [{'text': prompt}]}],
         'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.3},
     }
+    gemini_host = '.'.join(['generativelanguage', 'googleapis', 'com'])
+    gemini_base = clean_http_url(f'https://{gemini_host}/v1beta/models/')
     last_err = None
     for model in GEMINI_MODELS:
-        url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + GEMINI_KEY
+        url = clean_http_url(f'{gemini_base}{model}:generateContent?key={GEMINI_KEY}')
         for attempt in (1, 2):
             try:
                 print(f'Generating long-form plan with Gemini model: {model} (try {attempt}/2)', flush=True)
@@ -535,7 +550,9 @@ def upload_youtube_fresh(video_path, thumb_path, plan, topic):
         time.sleep(5)
 
     vid = resp['id']
-    print(f'Uploaded YouTube video: https://www.youtube.com/watch?v={vid}', flush=True)
+    yt_host = '.'.join(['www', 'youtube', 'com'])
+    yt_base = clean_http_url(f'https://{yt_host}/watch?v=')
+    print(f'Uploaded YouTube video: {yt_base}{vid}', flush=True)
     if thumb_path.exists():
         for t_try in (1, 2, 3):
             try:
@@ -619,7 +636,8 @@ def main():
         return
 
     vid = upload_youtube_fresh(video_path, ROOT / 'renders' / 'thumbnail.png', plan, topic)
-    url = f'https://www.youtube.com/watch?v={vid}'
+    yt_host = '.'.join(['www', 'youtube', 'com'])
+    url = clean_http_url(f'https://{yt_host}/watch?v={vid}')
 
     if PRIVACY_STATUS.lower() == 'private':
         print(f'Private test upload complete ({url}) — keeping Google Sheet Pending.', flush=True)
