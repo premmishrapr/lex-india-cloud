@@ -50,6 +50,28 @@ RETRYABLE_EXCS = (
     OSError,
 )
 
+SLANG_FIXES = [
+    (r'\bbawase?er\b', 'hungama'),
+    (r'\bbawase?ir\b', 'hungama'),
+    (r'\bbawal\b', 'hungama'),
+    (r'\blafda\b', 'vivad'),
+    (r'\bkaand\b', 'mamla'),
+    (r'\bbakwas\b', 'be-buniyad'),
+    (r'\bghanta\b', 'bilkul nahi'),
+    (r'बवासीर', 'हंगामा'),
+    (r'बवाल', 'हंगामा'),
+    (r'लफड़ा', 'विवाद'),
+    (r'कांड', 'मामला'),
+    (r'बकवास', 'बेबुनियाद'),
+]
+
+
+def sanitize_courtroom_text(s):
+    out = str(s or '')
+    for pat, rep in SLANG_FIXES:
+        out = re.sub(pat, rep, out, flags=re.IGNORECASE)
+    return out
+
 
 def _is_retryable_error(exc):
     if isinstance(exc, HttpError):
@@ -156,6 +178,7 @@ def fetch_recent_channel_videos(yt, max_results=15):
         ]
 
     return retry_op(_fetch, label='YouTube recent videos fetch', attempts=4, base_delay=4.0)
+
 
 def already_uploaded_today_ist(yt, videos=None):
     today_str = datetime.now(IST).strftime('%Y-%m-%d')
@@ -297,8 +320,12 @@ def load_rows_from_sheet_or_csv(sheets, ledger):
 
 
 def pick_topic(recs, yt_titles, ledger, today_weekday):
-    published_sr = {str(item.get('srNo', '')).strip() for item in ledger.get('published', [])}
-    published_names = [str(item.get('caseName', '')).lower() for item in ledger.get('published', [])]
+    live_entries = [
+        item for item in ledger.get('published', [])
+        if str(item.get('privacyStatus', 'public')).strip().lower() != 'private'
+    ]
+    published_sr = {str(item.get('srNo', '')).strip() for item in live_entries}
+    published_names = [str(item.get('caseName', '')).lower() for item in live_entries]
 
     def already_published(rec):
         sr = str(rec.get('Sr. No.', '')).strip()
@@ -389,6 +416,7 @@ VISUAL STYLE RULES (STRICT COURTROOM DRAMA):
 - STORYTELLING & RETENTION RULES (ADDICTIVE 50-SECOND DRAMA):
   - Line 0-1 MUST drop the viewer straight into shocking conflict or injustice in < 2.5 seconds ("Ek speed post letter ne 15 saal ki shaadi tod di — par agla kadam itihaas ban gaya!"). NEVER use slow intros like "Aaj hum dekhenge".
   - Build escalating courtroom tension: shock setback -> sharp counter-question -> twist/rebuttal -> historic 5-judge gavel -> unforgettable closing punchline.
+- DIGNIFIED LEGAL TONE (STRICT): Sound like a crisp, respectful Supreme Court documentary narrator (`hungama`, `bada mod`, `teekha sawaal`). STRICTLY FORBIDDEN: cheap slang, crude/vulgar words, or weird medical typos (NEVER write `bawasir`, `bawal`, `lafda`, `kaand`, `bakwas`, `ghanta`). Every Hindi word must be spelled accurately.
 - Dual narration format (conversational Indian Hinglish — NEVER stiff/Sanskritized Hindi like "कल्पना कीजिए"):
   - `text`: natural Roman Hinglish ONLY (Latin/ASCII script, ZERO Devanagari; 1 crisp clause per line, numbers in digits allowed like 2017 or Art. 21).
   - `speak`: Natural conversational Devanagari Hindi mixed cleanly with standard English legal terms in English (`Supreme Court`, `Constitution`, `Article 21`, `Writ`, `Bail`) — NEVER awkward Devanagari transliterations like `फ़ंडामेंटल` or `सुप्रीम`. Keep Roman Parts as `Part 3`, ordinals in Hindi words (`चौवालीसवें Amendment`), and NEVER put `,` followed by `.`.
@@ -442,11 +470,11 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
 
     body = {
         'contents': [{'parts': [{'text': prompt}]}],
-        'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.35},
+        'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.25},
     }
     last_err = None
     for model in GEMINI_MODELS:
-        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_KEY}'
+        url = f'[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent?key={GEMINI_KEY}'
         for attempt in (1, 2):
             try:
                 print(f'Generating courtroom plan with Gemini model: {model} (try {attempt}/2)', flush=True)
@@ -478,15 +506,21 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
 def validate_plan(plan, topic):
     if not isinstance(plan, dict) or not isinstance(plan.get('script'), dict):
         raise RuntimeError('Gemini returned invalid plan structure (missing script object)')
+    if plan.get('seoTitle'):
+        plan['seoTitle'] = sanitize_courtroom_text(plan['seoTitle'])
+    if plan.get('description'):
+        plan['description'] = sanitize_courtroom_text(plan['description'])
     sc = plan['script']
     raw_lines = sc.get('lines') or []
     lines = [ln for ln in raw_lines if isinstance(ln, dict) and str(ln.get('text') or ln.get('speak') or '').strip()]
     if len(lines) < 10:
         raise RuntimeError(f'Too few lines generated: {len(lines)}')
     for ln in lines:
-        ln['text'] = str(ln.get('text') or ln.get('speak') or '').strip()
-        ln['speak'] = clean_speak(str(ln.get('speak') or ln['text']))
-        if not str(ln.get('caps') or '').strip():
+        ln['text'] = sanitize_courtroom_text(ln.get('text') or ln.get('speak') or '').strip()
+        ln['speak'] = clean_speak(sanitize_courtroom_text(ln.get('speak') or ln['text']))
+        if str(ln.get('caps') or '').strip():
+            ln['caps'] = sanitize_courtroom_text(ln['caps']).strip()
+        else:
             toks = ln['text'].split()
             ln['caps'] = ' | '.join(' '.join(toks[i:i + 3]) for i in range(0, len(toks), 3))
     sc['lines'] = lines
@@ -620,7 +654,7 @@ def upload_youtube_fresh(video_path, thumb_path, plan, topic):
         time.sleep(5)
 
     vid = resp['id']
-    print(f'Uploaded Short videoId={vid} https://www.youtube.com/watch?v={vid}', flush=True)
+    print(f'Uploaded Short videoId={vid} [https://www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}', flush=True)
     if thumb_path and thumb_path.exists():
         for t_try in (1, 2, 3):
             try:
@@ -732,7 +766,11 @@ def main():
         return
 
     vid = upload_youtube_fresh(video_path, thumb_path, plan, topic)
-    url = f'https://www.youtube.com/watch?v={vid}'
+    url = f'[https://www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}'
+
+    if PRIVACY_STATUS.lower() == 'private':
+        print(f'Private test upload complete ({url}) — keeping Google Sheet Pending & published.json clean.', flush=True)
+        return
 
     ledger.setdefault('published', []).append({
         'srNo': str(topic['Sr. No.']),
