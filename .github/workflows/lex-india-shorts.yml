@@ -94,7 +94,7 @@ jobs:
         run: python shorts/cloud/orchestrate.py
 
       - name: Commit updated shorts/published.json
-        if: ${{ inputs.dry_run != 'true' && inputs.privacy_status != 'private' }}
+        if: inputs.dry_run != 'true' && inputs.privacy_status != 'private'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
