@@ -474,7 +474,7 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
     }
     last_err = None
     for model in GEMINI_MODELS:
-        url = f'[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent?key={GEMINI_KEY}'
+        url = '[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)' + model + ':generateContent?key=' + GEMINI_KEY
         for attempt in (1, 2):
             try:
                 print(f'Generating courtroom plan with Gemini model: {model} (try {attempt}/2)', flush=True)
