@@ -58,15 +58,19 @@ jobs:
           cache: 'pip'
           cache-dependency-path: shorts/cloud/requirements.txt
 
-      - name: Install FFmpeg, Fonts & Google Chrome
+      - name: Install FFmpeg, Fonts, Xvfb & Google Chrome
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg wget fonts-noto-core
+          sudo apt-get install -y -qq ffmpeg wget xvfb fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji libgbm1 libnss3 libatk-bridge2.0-0 libgtk-3-0 libxss1 libasound2t64 || sudo apt-get install -y -qq ffmpeg wget xvfb fonts-noto-core libgbm1 libnss3 libatk-bridge2.0-0 libgtk-3-0 libxss1 libasound2
           if ! command -v google-chrome >/dev/null 2>&1; then
             wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/chrome.deb
             rm -f /tmp/chrome.deb
           fi
+          sudo mount -o remount,size=2g /dev/shm || true
+          CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          echo "CHROME_BIN=$CHROME_BIN"
+          test -n "$CHROME_BIN"
 
       - name: Cache Kokoro TTS models
         uses: actions/cache@v4
@@ -90,11 +94,19 @@ jobs:
           PRIVACY_STATUS: ${{ inputs.privacy_status || 'public' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
           MAX_SHORTS_PER_DAY: '2'
+          CHROME_PATH: /usr/bin/google-chrome
+          PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+          DISPLAY: ':99'
           FPS: '24'
           SOFTWARE_GL: '1'
           QS: '&res=0.5&aa=0&shadow=512'
           WORKERS: '2'
-        run: python shorts/cloud/orchestrate.py
+        run: |
+          Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
+          XVFB_PID=$!
+          sleep 1
+          trap "kill $XVFB_PID 2>/dev/null || true" EXIT
+          python shorts/cloud/orchestrate.py
 
       - name: Commit updated shorts/published.json
         if: inputs.dry_run != 'true' && inputs.privacy_status != 'private'
