@@ -12,7 +12,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 export const W = 1080, H = 1920;
 /** render quality from the URL: ?res=0.6 renders 3D at 60% size (upscaled), ?aa=0 turns MSAA off, ?shadow=1024 */
 const Q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
-export const RES = +(Q.get('res') || 1), AA = +(Q.get('aa') ?? 4), SHADOW = +(Q.get('shadow') || 2048);
+const isLinuxCapture = typeof navigator !== 'undefined' && Q.has('capture') && /Linux/i.test(navigator.userAgent);
+export const RES = +(Q.get('res') || (isLinuxCapture ? 0.5 : 1));
+export const AA = +(Q.get('aa') ?? (isLinuxCapture ? 0 : 4));
+export const SHADOW = +(Q.get('shadow') || (isLinuxCapture ? 512 : 2048));
 const GRADE = {
   uniforms: { tDiffuse: { value: null }, uVig: { value: 0.35 }, uGrain: { value: 0.025 }, uTime: { value: 0 }, uWarm: { value: 0.04 }, uSat: { value: 1.12 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -23,14 +26,28 @@ const GRADE = {
       c.rgb += (h(vUv * 1000.0) - 0.5) * uGrain; c.r += uWarm * 0.5; c.b -= uWarm * 0.5; float l = dot(c.rgb, vec3(0.299, 0.587, 0.114)); c.rgb = mix(vec3(l), c.rgb, uSat); gl_FragColor = c; }`,
 };
 
-export function makeEngine(canvas, { w = W, h = H, samples = 4, shadowSize = 2048 } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+export function makeEngine(canvas, { w = W, h = H, samples = 4, shadowSize = SHADOW } = {}) {
+  const isFast = isLinuxCapture && !Q.has('fullfx');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isFast, preserveDrawingBuffer: true });
   renderer.setSize(w, h, false); renderer.setPixelRatio(1);
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = isFast ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   const pmrem = new THREE.PMREMGenerator(renderer), envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples });
   renderer.userData = { shadowSize };
+
+  if (isFast) {
+    return {
+      renderer, envMap, composer: null,
+      render(scene, camera, look = {}) {
+        renderer.toneMappingExposure = look.exposure ?? 1.0;
+        renderer.render(scene, camera);
+      },
+    };
+  }
+
+  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples });
   const composer = new EffectComposer(renderer, rt); composer.setSize(w, h);
   const rp = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera()); composer.addPass(rp);
   const bokeh = new BokehPass(rp.scene, rp.camera, { focus: 3, aperture: 0.002, maxblur: 0.008 }); composer.addPass(bokeh);
@@ -55,7 +72,7 @@ export function makeEngine(canvas, { w = W, h = H, samples = 4, shadowSize = 204
 export function lightRig(scene, { key = '#FFE2C2', keyI = 3.2, keyPos = [2.5, 4, 3], rimCol = '#BFD8FF', rimI = 2.2, sky = '#FFF4E6', ground = '#8C6E55', hemiI = 0.9, shadowBox = 3, target = [0, 1, 0] } = {}) {
   const g = new THREE.Group(); scene.add(g);
   const k = new THREE.DirectionalLight(key, keyI); k.position.set(...keyPos); k.target.position.set(...target); k.castShadow = true;
-  k.shadow.mapSize.set(SHADOW, SHADOW); k.shadow.bias = -0.0004; k.shadow.normalBias = 0.02; k.shadow.radius = 6;
+  k.shadow.mapSize.set(SHADOW, SHADOW); k.shadow.bias = -0.0004; k.shadow.normalBias = 0.02; k.shadow.radius = isLinuxCapture ? 2 : 6;
   Object.assign(k.shadow.camera, { left: -shadowBox, right: shadowBox, top: shadowBox, bottom: -shadowBox, near: 0.1, far: 20 }); k.shadow.camera.updateProjectionMatrix();
   g.add(k, k.target);
   const r = new THREE.DirectionalLight(rimCol, rimI); r.position.set(-3, 3, -3); g.add(r);
