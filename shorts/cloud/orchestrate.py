@@ -149,11 +149,13 @@ def fetch_recent_channel_videos(yt, max_results=15):
         vids = [it['contentDetails']['videoId'] for it in resp.get('items', [])]
         if not vids:
             return []
-        details = yt.videos().list(part='snippet,contentDetails', id=','.join(vids)).execute()
-        return details.get('items', [])
+        details = yt.videos().list(part='snippet,contentDetails,status', id=','.join(vids)).execute()
+        return [
+            v for v in details.get('items', [])
+            if v.get('status', {}).get('privacyStatus') != 'private'
+        ]
 
     return retry_op(_fetch, label='YouTube recent videos fetch', attempts=4, base_delay=4.0)
-
 
 def already_uploaded_today_ist(yt, videos=None):
     today_str = datetime.now(IST).strftime('%Y-%m-%d')
