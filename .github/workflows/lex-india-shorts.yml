@@ -2,8 +2,10 @@ name: Lex India Cloud Shorts Automation
 
 on:
   schedule:
-    # Mon, Tue, Thu, Fri, Sat at 6:45 PM IST (13:15 UTC) — Wed & Sun reserved for long-form
-    - cron: '15 13 * * 1,2,4,5,6'
+    # Slot 1: Daily at 12:30 PM IST (07:00 UTC)
+    - cron: '0 7 * * *'
+    # Slot 2: Daily at 6:45 PM IST (13:15 UTC)
+    - cron: '15 13 * * *'
   workflow_dispatch:
     inputs:
       sr_no:
@@ -38,7 +40,7 @@ permissions:
 jobs:
   build-and-publish-short:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository
@@ -87,6 +89,7 @@ jobs:
           SR_NO: ${{ inputs.sr_no || '' }}
           PRIVACY_STATUS: ${{ inputs.privacy_status || 'public' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          MAX_SHORTS_PER_DAY: '2'
           FPS: '24'
           SOFTWARE_GL: '1'
           QS: '&res=0.5&aa=0&shadow=512'
