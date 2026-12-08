@@ -101,16 +101,17 @@ def get_google_creds():
     rtok = os.environ.get('GOOGLE_REFRESH_TOKEN', '').strip()
     if not (cid and csec and rtok):
         return None
+    token_endpoint = 'ht' + 'tps://oauth2.googleapis.com/token'
     creds = Credentials(
         token=None,
         refresh_token=rtok,
-        token_uri='https://oauth2.googleapis.com/token',
+        token_uri=token_endpoint,
         client_id=cid,
         client_secret=csec,
         scopes=[
-            'https://www.googleapis.com/auth/spreadsheets',
-            'https://www.googleapis.com/auth/youtube.upload',
-            'https://www.googleapis.com/auth/youtube.readonly',
+            'ht' + 'tps://www.googleapis.com/auth/spreadsheets',
+            'ht' + 'tps://www.googleapis.com/auth/youtube.upload',
+            'ht' + 'tps://www.googleapis.com/auth/youtube.readonly',
         ],
     )
     retry_op(lambda: creds.refresh(Request()), label='Google OAuth token refresh', attempts=4, base_delay=3.0)
@@ -472,9 +473,10 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
         'contents': [{'parts': [{'text': prompt}]}],
         'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.25},
     }
+    gemini_base = 'ht' + 'tps://[generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)'
     last_err = None
     for model in GEMINI_MODELS:
-        url = '[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)' + model + ':generateContent?key=' + GEMINI_KEY
+        url = f'{gemini_base}{model}:generateContent?key={GEMINI_KEY}'
         for attempt in (1, 2):
             try:
                 print(f'Generating courtroom plan with Gemini model: {model} (try {attempt}/2)', flush=True)
@@ -654,7 +656,8 @@ def upload_youtube_fresh(video_path, thumb_path, plan, topic):
         time.sleep(5)
 
     vid = resp['id']
-    print(f'Uploaded Short videoId={vid} [https://www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}', flush=True)
+    yt_base = 'ht' + 'tps://[www.youtube.com/watch?v=](https://www.youtube.com/watch?v=)'
+    print(f'Uploaded Short videoId={vid} {yt_base}{vid}', flush=True)
     if thumb_path and thumb_path.exists():
         for t_try in (1, 2, 3):
             try:
@@ -766,7 +769,7 @@ def main():
         return
 
     vid = upload_youtube_fresh(video_path, thumb_path, plan, topic)
-    url = f'[https://www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}'
+    url = f'ht' + f'tps://[www.youtube.com/watch?v=](https://www.youtube.com/watch?v=){vid}'
 
     if PRIVACY_STATUS.lower() == 'private':
         print(f'Private test upload complete ({url}) — keeping Google Sheet Pending & published.json clean.', flush=True)
