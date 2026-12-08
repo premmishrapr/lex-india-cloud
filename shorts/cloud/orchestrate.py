@@ -29,14 +29,25 @@ SHEET_ID = (
     or os.environ.get('LEX_SHEET_ID')
     or 'YOUR_GOOGLE_SHEET_ID'
 ).strip()
-SHORTS_TAB_NAME = os.environ.get('SHORTS_SHEET_TAB', 'Shorts Topics').strip() or 'Shorts Topics'
-CHANNEL_UPLOADS_PL = os.environ.get('LEX_UPLOADS_PLAYLIST', 'UUHBFWPp4Z-qJxcBX4XQj8Aw').strip()
-GEMINI_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
-SR_NO_OVERRIDE = os.environ.get('SR_NO', '').strip()
-PRIVACY_STATUS = os.environ.get('PRIVACY_STATUS', 'public').strip() or 'public'
-DRY_RUN = os.environ.get('DRY_RUN', 'false').lower() == 'true'
-TRIGGER_EVENT = os.environ.get('GITHUB_EVENT_NAME', 'manual')
-MAX_SHORTS_PER_DAY = int(os.environ.get('MAX_SHORTS_PER_DAY', '2').strip() or '2')
+SHORTS_TAB_NAME = (os.environ.get('SHORTS_SHEET_TAB') or 'Shorts Topics').strip() or 'Shorts Topics'
+CHANNEL_UPLOADS_PL = (os.environ.get('LEX_UPLOADS_PLAYLIST') or 'UUHBFWPp4Z-qJxcBX4XQj8Aw').strip()
+GEMINI_KEY = (os.environ.get('GEMINI_API_KEY') or '').strip()
+SR_NO_OVERRIDE = (os.environ.get('SR_NO') or '').strip()
+PRIVACY_STATUS = (os.environ.get('PRIVACY_STATUS') or 'public').strip() or 'public'
+DRY_RUN = (os.environ.get('DRY_RUN') or 'false').strip().lower() == 'true'
+TRIGGER_EVENT = (os.environ.get('GITHUB_EVENT_NAME') or 'manual').strip()
+
+
+def _parse_max_shorts_per_day():
+    raw = (os.environ.get('MAX_SHORTS_PER_DAY') or '2').strip()
+    try:
+        val = int(raw)
+        return max(1, min(10, val))
+    except Exception:
+        return 2
+
+
+MAX_SHORTS_PER_DAY = _parse_max_shorts_per_day()
 GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.0-flash']
 
 RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
@@ -71,7 +82,8 @@ def clean_http_url(raw_url):
     m = re.search(r'\((https?://[^)\s]+)\)', s)
     if m:
         s = m.group(1)
-    s = re.sub(r'^\[+', '', s) s = re.sub(r'[\[\]]', '', s)
+    s = re.sub(r'^\[+', '', s)
+    s = re.sub(r'[\[\]]', '', s)
     return s.strip()
 
 
@@ -105,9 +117,9 @@ def retry_op(fn, label='operation', attempts=4, base_delay=4.0):
 
 
 def get_google_creds():
-    cid = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
-    csec = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()
-    rtok = os.environ.get('GOOGLE_REFRESH_TOKEN', '').strip()
+    cid = (os.environ.get('GOOGLE_CLIENT_ID') or '').strip()
+    csec = (os.environ.get('GOOGLE_CLIENT_SECRET') or '').strip()
+    rtok = (os.environ.get('GOOGLE_REFRESH_TOKEN') or '').strip()
     if not (cid and csec and rtok):
         return None
     scheme = 'https://'
@@ -158,7 +170,9 @@ def load_published_ledger():
         return {'sheetId': SHEET_ID, 'published': []}
     try:
         data = json.loads(p.read_text(encoding='utf-8'))
-        return data if isinstance(data, dict) else {'sheetId': SHEET_ID, 'published': []}
+        if isinstance(data, dict) and isinstance(data.get('published'), list):
+            return data
+        return {'sheetId': SHEET_ID, 'published': []}
     except Exception as exc:
         print(f'Warning: shorts/published.json unreadable ({exc}); starting fresh ledger.', flush=True)
         return {'sheetId': SHEET_ID, 'published': []}
@@ -178,16 +192,27 @@ def _parse_iso_duration_secs(dur):
     return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)
 
 
-def fetch_recent_channel_videos(yt, max_results=15):
+def fetch_recent_channel_videos(yt, max_results=20):
+    if not yt:
+        return []
+
     def _fetch():
         reset_client_sockets(yt)
-        resp = yt.playlistItems().list(part='snippet,contentDetails', playlistId=CHANNEL_UPLOADS_PL, maxResults=max_results).execute()
-        vids = [it['contentDetails']['videoId'] for it in resp.get('items', [])]
+        resp = yt.playlistItems().list(
+            part='snippet,contentDetails',
+            playlistId=CHANNEL_UPLOADS_PL,
+            maxResults=max_results,
+        ).execute()
+        vids = [
+            it.get('contentDetails', {}).get('videoId')
+            for it in (resp.get('items') or [])
+            if it.get('contentDetails', {}).get('videoId')
+        ]
         if not vids:
             return []
         details = yt.videos().list(part='snippet,contentDetails,status', id=','.join(vids)).execute()
         return [
-            v for v in details.get('items', [])
+            v for v in (details.get('items') or [])
             if v.get('status', {}).get('privacyStatus') != 'private'
         ]
 
@@ -196,26 +221,33 @@ def fetch_recent_channel_videos(yt, max_results=15):
 
 def count_uploaded_today_ist(yt, videos=None):
     today_str = datetime.now(IST).strftime('%Y-%m-%d')
-    items = fetch_recent_channel_videos(yt) if videos is None else videos
+    items = fetch_recent_channel_videos(yt) if videos is None else (videos or [])
     count = 0
     for v in items:
-        pub_utc = datetime.fromisoformat(v['snippet']['publishedAt'].replace('Z', '+00:00'))
-        pub_ist = pub_utc.astimezone(IST).strftime('%Y-%m-%d')
-        secs = _parse_iso_duration_secs(v['contentDetails'].get('duration', ''))
+        pub_raw = ((v.get('snippet') or {}).get('publishedAt') or '').strip()
+        if not pub_raw:
+            continue
+        try:
+            pub_utc = datetime.fromisoformat(pub_raw.replace('Z', '+00:00'))
+            pub_ist = pub_utc.astimezone(IST).strftime('%Y-%m-%d')
+        except Exception:
+            continue
+        secs = _parse_iso_duration_secs(((v.get('contentDetails') or {}).get('duration')) or '')
         if pub_ist == today_str and 0 < secs < 180:
             count += 1
-            print(f"Published Short today ({today_str} IST): {v['id']} ({v['snippet']['title']})", flush=True)
+            title = (v.get('snippet') or {}).get('title', '')
+            print(f"Published Short today ({today_str} IST): {v.get('id')} ({title})", flush=True)
     return count
 
 
 def get_recent_youtube_titles(yt, videos=None):
-    items = fetch_recent_channel_videos(yt) if videos is None else videos
-    return [v['snippet']['title'].lower() for v in items]
+    items = fetch_recent_channel_videos(yt) if videos is None else (videos or [])
+    return [((v.get('snippet') or {}).get('title') or '').lower() for v in items]
 
 
 def col_index_to_letter(idx):
     out = ''
-    n = idx + 1
+    n = max(0, int(idx)) + 1
     while n > 0:
         n, rem = divmod(n - 1, 26)
         out = chr(ord('A') + rem) + out
@@ -224,15 +256,21 @@ def col_index_to_letter(idx):
 
 def case_key_tokens(case_name):
     stop = {'v.', 'v', 'vs', 'union', 'of', 'india', 'state', 'ors.', 'ors', 'anr.', 'ltd.', 'retd.'}
-    return [re.sub(r'[^a-z]', '', w.lower()) for w in case_name.split() if len(re.sub(r'[^a-z]', '', w.lower())) >= 4 and w.lower() not in stop]
+    return [
+        re.sub(r'[^a-z]', '', w.lower())
+        for w in str(case_name or '').split()
+        if len(re.sub(r'[^a-z]', '', w.lower())) >= 4 and w.lower() not in stop
+    ]
 
 
 def _read_local_csv_rows(ledger):
     csv_path = REPO / 'shorts' / 'tracker.csv'
+    if not csv_path.exists():
+        return [], []
     with csv_path.open('r', encoding='utf-8-sig', newline='') as f:
         reader = list(csv.DictReader(f))
     live_entries = [
-        item for item in ledger.get('published', [])
+        item for item in (ledger.get('published') or [])
         if str(item.get('privacyStatus', 'public')).strip().lower() != 'private'
     ]
     published_sr = {str(item.get('srNo', '')).strip() for item in live_entries}
@@ -240,13 +278,15 @@ def _read_local_csv_rows(ledger):
     headers = list(reader[0].keys()) if reader else []
     if headers:
         rows_raw.append(headers)
+    status_idx = next((i for i, h in enumerate(headers) if h.strip().lower() == 'status'), None)
+    status_col = col_index_to_letter(status_idx) if status_idx is not None else 'H'
     for idx, rec in enumerate(reader, start=2):
         sr = str(rec.get('Sr. No.', '')).strip()
         if sr in published_sr and str(rec.get('Status', '')).strip().lower() not in ('done', 'published'):
             rec['Status'] = 'Published'
         rec['_row'] = idx
         rec['_tab'] = SHORTS_TAB_NAME
-        rec['_status_col'] = col_index_to_letter(headers.index('Status')) if 'Status' in headers else 'H'
+        rec['_status_col'] = status_col
         rows_raw.append([rec.get(h, '') for h in headers])
     return reader, rows_raw
 
@@ -282,7 +322,11 @@ def load_rows_from_sheet_or_csv(sheets, ledger):
             lambda: sheets.spreadsheets().get(spreadsheetId=SHEET_ID).execute(),
             label='Google Sheets metadata fetch',
         )
-        titles = [s['properties']['title'] for s in meta.get('sheets', [])]
+        titles = [
+            (s.get('properties') or {}).get('title', '')
+            for s in (meta.get('sheets') or [])
+            if (s.get('properties') or {}).get('title')
+        ]
         tab = _find_shorts_tab(titles)
         if tab and ('long' in tab.lower() or tab.lower() == 'dashboard'):
             raise RuntimeError(f"Refusing to touch non-Shorts tab '{tab}' in spreadsheet {SHEET_ID}")
@@ -317,17 +361,17 @@ def load_rows_from_sheet_or_csv(sheets, ledger):
             lambda: sheets.spreadsheets().values().get(spreadsheetId=SHEET_ID, range=f"'{tab}'!A1:Z500").execute(),
             label='Google Sheets read Shorts rows',
         )
-        rows = res.get('values', [])
+        rows = res.get('values') or []
         if len(rows) < 2:
             raise RuntimeError(f"No rows found in '{tab}' tab of spreadsheet {SHEET_ID}")
         headers = rows[0]
-        status_idx = next((i for i, h in enumerate(headers) if h.strip().lower() == 'status'), len(headers) - 1)
+        status_idx = next((i for i, h in enumerate(headers) if str(h).strip().lower() == 'status'), len(headers) - 1)
         status_col = col_index_to_letter(status_idx)
         recs = []
         for idx, r in enumerate(rows[1:], start=2):
             if not any(str(cell).strip() for cell in r):
                 continue
-            padded = r + [''] * max(0, len(headers) - len(r))
+            padded = list(r) + [''] * max(0, len(headers) - len(r))
             rec = dict(zip(headers, padded))
             rec['_row'] = idx
             rec['_tab'] = tab
@@ -340,7 +384,7 @@ def load_rows_from_sheet_or_csv(sheets, ledger):
 
 def pick_topic(recs, yt_titles, ledger, today_weekday):
     live_entries = [
-        item for item in ledger.get('published', [])
+        item for item in (ledger.get('published') or [])
         if str(item.get('privacyStatus', 'public')).strip().lower() != 'private'
     ]
     published_sr = {str(item.get('srNo', '')).strip() for item in live_entries}
@@ -348,13 +392,13 @@ def pick_topic(recs, yt_titles, ledger, today_weekday):
 
     def already_published(rec):
         sr = str(rec.get('Sr. No.', '')).strip()
-        cname = str(rec.get('Case Name', '')).lower()
-        if sr in published_sr:
+        cname = str(rec.get('Case Name', '')).lower().strip()
+        if sr and sr in published_sr:
             return True
-        if any(cname[:18] in pn for pn in published_names if cname):
+        if cname and any(cname[:18] in pn for pn in published_names if pn):
             return True
         toks = case_key_tokens(cname)
-        if toks and any(toks[0] in yt_t for yt_t in yt_titles):
+        if toks and any(toks[0] in yt_t for yt_t in yt_titles if yt_t):
             return True
         return False
 
@@ -407,8 +451,11 @@ def _resolve_short_thumbnail(thumb_path):
             if p not in candidates:
                 candidates.append(p)
     for c in candidates:
-        if c.exists() and c.stat().st_size > 1024:
-            return c
+        try:
+            if c.exists() and c.stat().st_size > 1024:
+                return c
+        except Exception:
+            continue
     return None
 
 
@@ -527,12 +574,16 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
                     print(f'Skipping {model} ({last_err}) — switching to next model...', flush=True)
                     break
                 payload = r.json()
-                txt = payload['candidates'][0]['content']['parts'][0]['text']
+                cands = payload.get('candidates') or []
+                parts = (((cands[0] if cands else {}).get('content') or {}).get('parts') or [])
+                txt = (parts[0] if parts else {}).get('text', '')
+                if not txt:
+                    raise ValueError('Empty text in Gemini response')
                 plan = extract_json_object(txt)
                 return validate_plan(plan, topic)
             except Exception as exc:
                 last_err = f'{model}: {exc}'
-                if attempt == 1 and isinstance(exc, (requests.RequestException, json.JSONDecodeError)):
+                if attempt == 1 and isinstance(exc, (requests.RequestException, json.JSONDecodeError, ValueError)):
                     print(f'{model} glitch ({exc}); retrying once in 4s...', flush=True)
                     time.sleep(4)
                     continue
@@ -563,7 +614,11 @@ def validate_plan(plan, topic):
             ln['caps'] = ' | '.join(' '.join(toks[i:i + 3]) for i in range(0, len(toks), 3))
     sc['lines'] = lines
     sc['voice'] = sc.get('voice') or 'hi-IN-SwaraNeural'
-    sc['speed'] = max(1.10, min(1.22, float(sc.get('speed', 1.16))))
+    try:
+        spd_val = float(sc.get('speed', 1.16))
+    except Exception:
+        spd_val = 1.16
+    sc['speed'] = max(1.10, min(1.22, spd_val))
     sc['lead'] = 0.18
     sc['outro'] = 0.45
     sc['gap'] = 0.19
@@ -571,11 +626,22 @@ def validate_plan(plan, topic):
         sc['music'] = 'tension'
 
     cp = plan.setdefault('courtPlan', {})
+    if not isinstance(cp, dict):
+        cp = {}
+        plan['courtPlan'] = cp
     shots = [s for s in (cp.get('shots') or []) if isinstance(s, dict)]
     while len(shots) < len(lines):
-        shots.append({'preset': 'courtFinale', 'tag': 'VERDICT', 'title': cp.get('caseShort', str(topic.get('Case Name', ''))[:30]), 'sub': 'Constitutional Justice'})
+        shots.append({
+            'preset': 'courtFinale',
+            'tag': 'VERDICT',
+            'title': cp.get('caseShort', str(topic.get('Case Name', ''))[:30]),
+            'sub': 'Constitutional Justice',
+        })
     cp['shots'] = shots[:len(lines)]
-    cov = int(plan.get('coverLineIndex', max(0, len(lines) - 3)))
+    try:
+        cov = int(plan.get('coverLineIndex', max(0, len(lines) - 3)))
+    except Exception:
+        cov = max(0, len(lines) - 3)
     plan['coverLineIndex'] = max(0, min(len(lines) - 1, cov))
     return plan
 
@@ -745,7 +811,7 @@ def mark_sheet_published_fresh(topic, vid):
 def main():
     now_ist = datetime.now(IST)
     today_weekday = now_ist.strftime('%A')
-    print(f'Run started at {now_ist.isoformat()} (weekday={today_weekday}, event={TRIGGER_EVENT}, dry_run={DRY_RUN})', flush=True)
+    print(f'Run started at {now_ist.isoformat()} (weekday={today_weekday}, event={TRIGGER_EVENT}, dry_run={DRY_RUN}, max_shorts_per_day={MAX_SHORTS_PER_DAY})', flush=True)
 
     yt, sheets = build_google_clients()
 
@@ -819,17 +885,19 @@ def main():
         print(f'Private test upload complete ({url}) — keeping Google Sheet Pending & published.json clean.', flush=True)
         return
 
-    ledger.setdefault('published', []).append({
-        'srNo': str(topic['Sr. No.']),
-        'caseName': topic['Case Name'],
-        'year': str(topic.get('Year', '')),
-        'slug': re.sub(r'[^a-z0-9]+', '-', topic['Case Name'].lower()).strip('-')[:40],
-        'videoId': vid,
-        'url': url,
-        'privacyStatus': PRIVACY_STATUS,
-        'uploadedAt': datetime.now(IST).isoformat(timespec='seconds'),
-    })
-    save_published_ledger(ledger)
+    pub_list = ledger.setdefault('published', [])
+    if not any(str(item.get('videoId', '')) == str(vid) for item in pub_list):
+        pub_list.append({
+            'srNo': str(topic['Sr. No.']),
+            'caseName': topic['Case Name'],
+            'year': str(topic.get('Year', '')),
+            'slug': re.sub(r'[^a-z0-9]+', '-', topic['Case Name'].lower()).strip('-')[:40],
+            'videoId': vid,
+            'url': url,
+            'privacyStatus': PRIVACY_STATUS,
+            'uploadedAt': datetime.now(IST).isoformat(timespec='seconds'),
+        })
+        save_published_ledger(ledger)
 
     if sheets:
         try:
