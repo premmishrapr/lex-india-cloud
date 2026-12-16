@@ -2,14 +2,15 @@
 
 Yeh pipeline aapka **enclosed Supreme Courtroom Drama Shorts** automation poori tarah **$0 / ₹0** par GitHub Cloud par chalati hai — laptop OFF ho tab bhi, aur aap apne **Android phone se 1 tap** mein kabhi bhi nayi video banवाkar upload karwa sakte hain.
 
-## Same 4 Secrets (Long-Form Aur Shorts Dono Ek Hi Repo Mein!)
-Agar aapne `longform/cloud/SETUP_ANDROID_CLOUD.md` ke 4 secrets already add kar diye hain:
+## Same 5 Secrets (Long-Form Aur Shorts Dono Ek Hi Repo Mein!)
+Agar aapne `longform/cloud/SETUP_ANDROID_CLOUD.md` ke 5 secrets already add kar diye hain:
 - `GEMINI_API_KEY` (Multi-model fallback: `gemini-2.5-flash` -> `gemini-3.5-flash` -> `gemini-3.5-flash-lite` -> `gemini-3.0-flash` — kabhi `Model unavailable` par nahi atakta!)
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 - `GOOGLE_REFRESH_TOKEN`
+- `LEX_SHEET_ID` (ya optional separate `SHORTS_SHEET_ID`)
 
-Bas unhi 4 secrets par `.github/workflows/lex-india-shorts.yml` bhi chal jayega! *(Note: Repo Settings -> Actions -> General -> Workflow permissions mein **Read and write permissions** ON rakhein taaki `shorts/published.json` auto-commit ho sake, aur Sheet ID `YOUR_GOOGLE_SHEET_ID` mein `Shorts Topics` tab auto-create/sync ho jata hai.)*
+Bas unhi secrets par `.github/workflows/lex-india-shorts.yml` bhi chal jayega! *(Note: Repo Settings -> Actions -> General -> Workflow permissions mein **Read and write permissions** ON rakhein taaki `shorts/published.json` auto-commit ho sake, aur configured `LEX_SHEET_ID` (or `SHORTS_SHEET_ID`) sheet mein `Shorts Topics` tab auto-create/sync ho jata hai.)*
 
 ## Android Phone Se Kaise Trigger Karein? (2 Super Easy Tarike)
 

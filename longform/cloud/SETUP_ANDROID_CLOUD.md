@@ -16,18 +16,19 @@ Sab kuch **$0 / ₹0** par chalta hai bina PC ON kiye:
 2. **Google OAuth Secrets (YouTube + Sheets):**
    - `https://console.cloud.google.com/` par ek free project banayein.
    - **YouTube Data API v3** aur **Google Sheets API** enable karein.
-   - **OAuth consent screen** (External, Testing mode, apna Gmail `your-email@example.com` Test User add karein).
+   - **OAuth consent screen** (External, Testing mode, apna Gmail `<YOUR_GMAIL_ADDRESS>` Test User add karein).
    - **Credentials -> Create OAuth Client ID -> Desktop App** -> `client_secret.json` download karein.
    - PC par ek baar run karein:
      `& "$env:USERPROFILE\.faceless-shorts\venv\Scripts\python.exe" -m pip install google-api-python-client google-auth-oauthlib requests`
      `& "$env:USERPROFILE\.faceless-shorts\venv\Scripts\python.exe" longform\cloud\get_google_oauth_token.py path\to\client_secret.json`
 
 ### Step 3: GitHub Repository Secrets Add Karein
-Repo -> **Settings -> Secrets and variables -> Actions -> New repository secret** mein ye 4 secrets add karein:
+Repo -> **Settings -> Secrets and variables -> Actions -> New repository secret** mein ye 5 secrets add karein:
 - `GEMINI_API_KEY`
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 - `GOOGLE_REFRESH_TOKEN`
+- `LEX_SHEET_ID` (aapke Google Sheet URL `/d/<SHEET_ID>/edit` wala ID)
 
 ## Android Phone Se Kaise Chalayein?
 - **Automatic Schedule:** Har **Wednesday aur Sunday shaam 6:45 PM IST** (`13:15 UTC`) ko GitHub khud chalega aur strictly **1 video** build + upload karega (agar us din pehle hi video upload ho chuka hai toh skip karega).

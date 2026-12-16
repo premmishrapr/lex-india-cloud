@@ -27,7 +27,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 SHEET_ID = (
     os.environ.get('SHORTS_SHEET_ID')
     or os.environ.get('LEX_SHEET_ID')
-    or 'YOUR_GOOGLE_SHEET_ID'
+    or ''
 ).strip()
 SHORTS_TAB_NAME = (os.environ.get('SHORTS_SHEET_TAB') or 'Shorts Topics').strip() or 'Shorts Topics'
 CHANNEL_UPLOADS_PL = (os.environ.get('LEX_UPLOADS_PLAYLIST') or 'UUHBFWPp4Z-qJxcBX4XQj8Aw').strip()
@@ -167,19 +167,20 @@ def reset_client_sockets(client):
 def load_published_ledger():
     p = REPO / 'shorts' / 'published.json'
     if not p.exists():
-        return {'sheetId': SHEET_ID, 'published': []}
+        return {'published': []}
     try:
         data = json.loads(p.read_text(encoding='utf-8'))
         if isinstance(data, dict) and isinstance(data.get('published'), list):
+            data.pop('sheetId', None)
             return data
-        return {'sheetId': SHEET_ID, 'published': []}
+        return {'published': []}
     except Exception as exc:
         print(f'Warning: shorts/published.json unreadable ({exc}); starting fresh ledger.', flush=True)
-        return {'sheetId': SHEET_ID, 'published': []}
+        return {'published': []}
 
 
 def save_published_ledger(ledger):
-    ledger['sheetId'] = SHEET_ID
+    ledger.pop('sheetId', None)
     p = REPO / 'shorts' / 'published.json'
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(ledger, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
@@ -318,6 +319,8 @@ def _normalize_topic_fields(rec):
 
 def load_rows_from_sheet_or_csv(sheets, ledger):
     if sheets is not None:
+        if not SHEET_ID:
+            raise RuntimeError('Missing SHORTS_SHEET_ID or LEX_SHEET_ID environment variable / GitHub Secret')
         meta = retry_op(
             lambda: sheets.spreadsheets().get(spreadsheetId=SHEET_ID).execute(),
             label='Google Sheets metadata fetch',
@@ -329,16 +332,16 @@ def load_rows_from_sheet_or_csv(sheets, ledger):
         ]
         tab = _find_shorts_tab(titles)
         if tab and ('long' in tab.lower() or tab.lower() == 'dashboard'):
-            raise RuntimeError(f"Refusing to touch non-Shorts tab '{tab}' in spreadsheet {SHEET_ID}")
+            raise RuntimeError(f"Refusing to touch non-Shorts tab '{tab}' in target spreadsheet")
         if not tab:
             if DRY_RUN:
-                print(f"DRY_RUN: Shorts tab not yet in {SHEET_ID} (tabs={titles}); reading local shorts/tracker.csv without mutating sheet.", flush=True)
+                print(f"DRY_RUN: Shorts tab not yet in target spreadsheet (tabs={titles}); reading local shorts/tracker.csv without mutating sheet.", flush=True)
                 recs, _ = _read_local_csv_rows(ledger)
                 return [_normalize_topic_fields(rec) for rec in recs]
             tab = SHORTS_TAB_NAME
             if 'long' in tab.lower() or tab.lower() == 'dashboard':
                 raise RuntimeError(f"Refusing invalid SHORTS_SHEET_TAB '{tab}'")
-            print(f"Creating '{tab}' tab in spreadsheet {SHEET_ID} from shorts/tracker.csv...", flush=True)
+            print(f"Creating '{tab}' tab in target spreadsheet from shorts/tracker.csv...", flush=True)
             retry_op(
                 lambda: sheets.spreadsheets().batchUpdate(
                     spreadsheetId=SHEET_ID,
@@ -363,7 +366,7 @@ def load_rows_from_sheet_or_csv(sheets, ledger):
         )
         rows = res.get('values') or []
         if len(rows) < 2:
-            raise RuntimeError(f"No rows found in '{tab}' tab of spreadsheet {SHEET_ID}")
+            raise RuntimeError(f"No rows found in '{tab}' tab of target spreadsheet")
         headers = rows[0]
         status_idx = next((i for i, h in enumerate(headers) if str(h).strip().lower() == 'status'), len(headers) - 1)
         status_col = col_index_to_letter(status_idx)
@@ -788,6 +791,8 @@ def upload_youtube_fresh(video_path, thumb_path, plan, topic):
 
 
 def mark_sheet_published_fresh(topic, vid):
+    if not SHEET_ID:
+        raise RuntimeError('Missing SHORTS_SHEET_ID or LEX_SHEET_ID environment variable / GitHub Secret')
     status_col = topic.get('_status_col', 'H')
     row_num = topic['_row']
     tab = topic['_tab']

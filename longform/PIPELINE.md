@@ -1,7 +1,7 @@
 # Lex India Long-Form Video Automation Pipeline
 
 This workspace builds and uploads 16:9 (`1920x1080`, 24 fps) Hinglish Constitutional & Legal explainer videos for **Lex India | Indian Law & Constitution** (`@lexindiadaily`, ID `UCHBFWPp4Z-qJxcBX4XQj8Aw`), tracked in Google Sheet:
-`YOUR_GOOGLE_SHEET_ID` (*Lex India - Long-Form Legal Videos Automation Tracker*).
+`<LEX_SHEET_ID>` (*Lex India - Long-Form Legal Videos Automation Tracker*).
 
 ## Verified Non-Retry Execution Rules
 - **TTS & Word Alignment** (`voice.py` / `words.py`): Use `%USERPROFILE%\.faceless-shorts\venv\Scripts\python.exe` with `BypassSandbox: true`.
@@ -16,14 +16,14 @@ This workspace builds and uploads 16:9 (`1920x1080`, 24 fps) Hinglish Constituti
    - If output starts with `SKIP:`, stop immediately.
    - Also check `youtube_find_video` (`channel_id: "UCHBFWPp4Z-qJxcBX4XQj8Aw"`, `order: "date"`, `max_results: 10`): if any long-form video (> 3 min) was already published on today's IST date, stop immediately.
 2. **Pick Today's Single Topic:**
-   Run `gsheets readonly read-all YOUR_GOOGLE_SHEET_ID --json`.
+   Run `gsheets readonly read-all <LEX_SHEET_ID> --json`.
    Select the **first** row whose `Publish Day` matches today (`Wednesday` or `Sunday`) and whose `Status` is `Ready for Review` (prioritize already-rendered video) OR `Pending`.
 3. **Build Video & Thumbnail (if `Pending` or files missing):**
    - Scaffold: `node longform/new_longform.mjs <slug>`
    - Write `longform/<slug>/script.json` (`voice: "hm_omega"`, `speed: 1.15`, `lead: 0.4`, `outro: 1.0`, `gap: 0.24`, Devanagari `"speak"` + Hinglish `"text"` + `"caps"`).
    - Generate audio & timings (`BypassSandbox: true`):
-     `& "%USERPROFILE%\.faceless-shorts\venv\Scripts\python.exe" "faceless-shorts\scripts\voice.py" "longform\<slug>"`
-     `& "%USERPROFILE%\.faceless-shorts\venv\Scripts\python.exe" "faceless-shorts\scripts\words.py" "longform\<slug>"`
+     `& "$env:USERPROFILE\.faceless-shorts\venv\Scripts\python.exe" "faceless-shorts\scripts\voice.py" "longform\<slug>"`
+     `& "$env:USERPROFILE\.faceless-shorts\venv\Scripts\python.exe" "faceless-shorts\scripts\words.py" "longform\<slug>"`
    - Author `longform/<slug>/src/shots.js`, update `CHAPTERS` in `src/hud.js` and `renderThumbnail` in `src/visuals.js`.
    - Syntax-check: `node --check longform/<slug>/src/shots.js`
    - Check & cues & thumbnail (`BypassSandbox: true`):
@@ -31,7 +31,7 @@ This workspace builds and uploads 16:9 (`1920x1080`, 24 fps) Hinglish Constituti
      `node "longform\<slug>\tools\capture.mjs" cues`
      `node "longform\<slug>\tools\capture.mjs" thumb "renders\thumbnail.png"`
    - Mix audio (`BypassSandbox: true`):
-     `& "%USERPROFILE%\.faceless-shorts\venv\Scripts\python.exe" "longform\<slug>\tools\mix.py" "longform\<slug>"`
+     `& "$env:USERPROFILE\.faceless-shorts\venv\Scripts\python.exe" "longform\<slug>\tools\mix.py" "longform\<slug>"`
    - Render 1080p MP4 with 6 parallel workers (`BypassSandbox: true`):
      `node "longform\<slug>\tools\capture.mjs" video "renders\<slug>.mp4" 6`
    - Extract and inspect QA frames via `read_file`.

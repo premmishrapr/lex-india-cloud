@@ -32,6 +32,9 @@ concurrency:
   group: lex-india-longform-run
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
@@ -81,6 +84,7 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          LEX_SHEET_ID: ${{ secrets.LEX_SHEET_ID }}
           SR_NO: ${{ inputs.sr_no || '' }}
           PRIVACY_STATUS: ${{ inputs.privacy_status || 'public' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}

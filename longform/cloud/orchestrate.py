@@ -22,7 +22,7 @@ socket.setdefaulttimeout(120)
 
 ROOT = Path(__file__).resolve().parent
 IST = timezone(timedelta(hours=5, minutes=30))
-SHEET_ID = os.environ.get('LEX_SHEET_ID', 'YOUR_GOOGLE_SHEET_ID').strip()
+SHEET_ID = (os.environ.get('LEX_SHEET_ID') or '').strip()
 CHANNEL_UPLOADS_PL = os.environ.get('LEX_UPLOADS_PLAYLIST', 'UUHBFWPp4Z-qJxcBX4XQj8Aw').strip()
 GEMINI_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
 SR_NO_OVERRIDE = os.environ.get('SR_NO', '').strip()
@@ -187,6 +187,8 @@ def already_uploaded_today_ist(yt):
 
 
 def pick_topic(sheets, today_weekday):
+    if not SHEET_ID:
+        raise RuntimeError('Missing LEX_SHEET_ID environment variable / GitHub Secret')
     res = retry_op(
         lambda: sheets.spreadsheets().values().get(spreadsheetId=SHEET_ID, range="'Long-Form Topics'!A1:Z500").execute(),
         label='Google Sheets read Long-Form Topics',
@@ -572,6 +574,8 @@ def upload_youtube_fresh(video_path, thumb_path, plan, topic):
 
 
 def mark_sheet_published_fresh(topic, vid):
+    if not SHEET_ID:
+        raise RuntimeError('Missing LEX_SHEET_ID environment variable / GitHub Secret')
     row_num = topic['_row']
     status_col = topic.get('_status_col', 'K')
     cell_range = f"'Long-Form Topics'!{status_col}{row_num}"
