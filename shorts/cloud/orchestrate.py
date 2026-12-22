@@ -48,7 +48,67 @@ def _parse_max_shorts_per_day():
 
 
 MAX_SHORTS_PER_DAY = _parse_max_shorts_per_day()
-GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.0-flash']
+DEFAULT_GEMINI_MODELS = [
+    'gemini-4-hydrogen',
+    'gemini-4-neon',
+    'gemini-3.8-flash',
+    'gemini-3.6-flash',
+    'gemini-3.5-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-pro',
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-lite',
+    'gemini-helium',
+    'gemini-4-carbon',
+    'gemini-1.5-flash',
+    'gemini-1.5-pro',
+]
+EXCLUDED_DISCOVER_TOKENS = (
+    'embedding', 'embed', 'tts', 'audio', 'live', 'imagen', 'veo',
+    'aqa', 'learnlm', 'robotics', 'computer-use', 'deep-research',
+    'nano-banana', 'image', 'transcribe', 'lyria', 'native-audio',
+)
+
+
+def _resolve_gemini_models():
+    env_raw = (os.environ.get('GEMINI_MODELS') or '').strip()
+    if env_raw:
+        custom = [m.strip().removeprefix('models/') for m in env_raw.split(',') if m.strip()]
+        return list(dict.fromkeys([*custom, *DEFAULT_GEMINI_MODELS]))
+    return list(DEFAULT_GEMINI_MODELS)
+
+
+GEMINI_MODELS = _resolve_gemini_models()
+
+
+def _discover_gemini_models(gemini_base, existing):
+    extras = []
+    try:
+        list_url = clean_http_url(f"{gemini_base.rstrip('/')}?key={GEMINI_KEY}")
+        r = requests.get(list_url, timeout=20)
+        if r.status_code != 200:
+            return []
+        for item in (r.json().get('models') or []):
+            name = str(item.get('name') or '').removeprefix('models/').strip()
+            if not name or name in existing:
+                continue
+            low = name.lower()
+            if not (low.startswith('gemini-') or low.startswith('gemma-')):
+                continue
+            if any(tok in low for tok in EXCLUDED_DISCOVER_TOKENS):
+                continue
+            methods = [str(m).lower() for m in (item.get('supportedGenerationMethods') or [])]
+            if methods and 'generatecontent' not in methods:
+                continue
+            extras.append(name)
+            existing.add(name)
+    except Exception as exc:
+        print(f'Dynamic Gemini discovery skipped safely: {exc}', flush=True)
+    extras.sort(key=lambda m: (0 if 'flash-lite' in m else (1 if 'flash' in m else (2 if 'gemini-' in m else 3)), m))
+    return extras[:12]
 
 RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 RETRYABLE_EXCS = (
@@ -560,22 +620,53 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
     }
     gemini_host = '.'.join(['generativelanguage', 'googleapis', 'com'])
     gemini_base = clean_http_url(f'https://{gemini_host}/v1beta/models/')
+    model_chain = _resolve_gemini_models()
+    dead_models = set()
+    discovered_extra = False
+    t_overall = time.monotonic()
+    max_total_sec = 360.0
     last_err = None
-    for model in GEMINI_MODELS:
-        url = clean_http_url(f'{gemini_base}{model}:generateContent?key={GEMINI_KEY}')
-        for attempt in (1, 2):
+
+    for pass_num in (1, 2, 3):
+        if time.monotonic() - t_overall >= max_total_sec:
+            break
+        active_chain = [m for m in model_chain if m not in dead_models]
+        if not active_chain:
+            break
+        saw_transient = False
+        if pass_num > 1:
+            if not discovered_extra:
+                discovered_extra = True
+                extras = _discover_gemini_models(gemini_base, set(model_chain) | dead_models)
+                if extras:
+                    print(f'Discovered {len(extras)} extra active Gemini/Gemma model(s): {extras}', flush=True)
+                    model_chain.extend(extras)
+                    active_chain = [m for m in model_chain if m not in dead_models]
+            wait_sec = 8 * (pass_num - 1)
+            print(f'Transient Gemini overload on pass {pass_num - 1}; waiting {wait_sec}s before retry pass {pass_num}/3...', flush=True)
+            time.sleep(wait_sec)
+
+        for model in active_chain:
+            if time.monotonic() - t_overall >= max_total_sec:
+                break
+            url = clean_http_url(f'{gemini_base}{model}:generateContent?key={GEMINI_KEY}')
             try:
-                print(f'Generating courtroom plan with Gemini model: {model} (try {attempt}/2)', flush=True)
-                r = requests.post(url, json=body, timeout=120)
-                if r.status_code in RETRYABLE_STATUS_CODES and attempt == 1:
+                print(f'Generating courtroom plan with Gemini model: {model} (pass {pass_num}/3)', flush=True)
+                r = requests.post(url, json=body, timeout=65)
+                if r.status_code == 404:
+                    dead_models.add(model)
+                    last_err = f'{model} HTTP 404'
+                    print(f'Skipping retired model {model} (HTTP 404)...', flush=True)
+                    continue
+                if r.status_code in RETRYABLE_STATUS_CODES:
+                    saw_transient = True
                     last_err = f'{model} HTTP {r.status_code}: {r.text[:200]}'
-                    print(f'{model} transient HTTP {r.status_code}; retrying once in 5s...', flush=True)
-                    time.sleep(5)
+                    print(f'Skipping {model} transient HTTP {r.status_code} — trying next model...', flush=True)
                     continue
                 if r.status_code != 200:
                     last_err = f'{model} HTTP {r.status_code}: {r.text[:250]}'
-                    print(f'Skipping {model} ({last_err}) — switching to next model...', flush=True)
-                    break
+                    print(f'Skipping {model} ({last_err}) — trying next model...', flush=True)
+                    continue
                 payload = r.json()
                 cands = payload.get('candidates') or []
                 parts = (((cands[0] if cands else {}).get('content') or {}).get('parts') or [])
@@ -586,12 +677,11 @@ Make `courtPlan.shots` length EQUAL to `script.lines` length, starting with `gav
                 return validate_plan(plan, topic)
             except Exception as exc:
                 last_err = f'{model}: {exc}'
-                if attempt == 1 and isinstance(exc, (requests.RequestException, json.JSONDecodeError, ValueError)):
-                    print(f'{model} glitch ({exc}); retrying once in 4s...', flush=True)
-                    time.sleep(4)
-                    continue
+                if isinstance(exc, (requests.RequestException, json.JSONDecodeError, ValueError)):
+                    saw_transient = True
                 print(f'Skipping {model} ({last_err}) — trying next model...', flush=True)
-                break
+        if not saw_transient:
+            break
     raise RuntimeError(f'All Gemini models failed: {last_err}')
 
 
